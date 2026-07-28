@@ -42,6 +42,10 @@ Requires `jq`, `git`, and `codex` (for the Sol channel).
 A round is not the end: any accepted fix outside `tests/` opens the next review
 round, and the loop escalates to you at `max_rounds` rather than looping forever.
 
+Stages 7–8 (`/flow:verify`, `/flow:ship`), the `/flow:run` orchestrator, and scale
+enforcement are **not built** — see [TODO.md](TODO.md), which carries the design,
+the constraint that shapes it, and the defects found by using what shipped.
+
 ## The review panel
 
 Three lenses run beside Sol, chosen by scale:
