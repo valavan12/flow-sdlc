@@ -1196,6 +1196,29 @@ def _repo_with(tmp_path: Path, root: Path, files: dict[str, str], *touched: str,
 PYPROJECT = '[project]\nname = "x"\n[tool.ruff]\n[tool.mypy]\nstrict = true\n'
 
 
+def test_setup_warns_when_the_plans_tree_is_not_ignored(
+    tmp_path: Path, root: Path
+) -> None:
+    """The plans root lives inside the repo, so an un-ignored .flow/ makes flow's
+    own plan.md a changed file — it then matches the repo's own gate rules and the
+    loop starts gating itself. Verified: a `*.md` rule fired on plan.md."""
+    origin = _fixture_repo(tmp_path)
+    (origin / ".flow" / "plans" / "demo").mkdir(parents=True)
+    (origin / ".flow" / "plans" / "demo" / "plan.md").write_text("## Phase 1 — x\nb\n")
+
+    noisy = _run("adopt", "demo", "--base", "HEAD",
+                 root=origin / ".flow" / "plans", cwd=origin)
+    assert noisy.returncode == 0
+    assert "not gitignored" in noisy.stderr, noisy.stderr
+
+    (origin / ".gitignore").write_text(".flow/\n")
+    (origin / ".flow" / "plans" / "demo" / "flow.json").unlink()
+    quiet = _run("adopt", "demo", "--base", "HEAD",
+                 root=origin / ".flow" / "plans", cwd=origin)
+    assert quiet.returncode == 0
+    assert "not gitignored" not in quiet.stderr, quiet.stderr
+
+
 def test_python_gates_need_both_a_python_change_and_a_python_repo(
     tmp_path: Path, root: Path
 ) -> None:

@@ -209,10 +209,26 @@ new_manifest() {
 # callers here are agents, which would report "the command failed" and nothing else.
 need_value() { [ -n "${2:-}" ] || die "$1 needs a value"; }
 
+# The plans root sits inside the repo, so an un-ignored .flow/ turns flow's own
+# state into "changed files": your plan.md matches a `*.md` gate rule and the loop
+# starts gating itself. Warned once at setup, where it is cheap to fix, rather than
+# left to surface later as an inexplicable gate.
+warn_if_not_ignored() {
+  # Scoped by "is the plans root inside this repo", not by "is FLOW_ROOT set" — a
+  # root outside the tree cannot be gated by it either way, and keying on the
+  # override silently disabled the check for anyone who uses one.
+  local top; top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
+  case "$PLANS_ROOT" in "$top"/*) ;; *) return 0 ;; esac
+  git -C "$top" check-ignore -q .flow 2>/dev/null && return 0
+  echo "flow: .flow/ is not gitignored. Add it — otherwise flow's own plans and" >&2
+  echo "  reviews count as changed files and trigger this repo's own gates." >&2
+}
+
 cmd_init() {
   local slug="${1:-}"; shift || true
   [ -n "$slug" ] || die "usage: flow init <slug> --base <ref> [--scale s]"
   validate_slug "$slug"
+  warn_if_not_ignored
 
   local base="" scale="standard" parent=""
   while [ $# -gt 0 ]; do
@@ -266,6 +282,7 @@ cmd_adopt() {
   local slug="${1:-}"; shift || true
   [ -n "$slug" ] || die "usage: flow adopt <slug> --base <ref> [--scale s]"
   validate_slug "$slug"
+  warn_if_not_ignored
 
   local base="" scale="standard"
   while [ $# -gt 0 ]; do
