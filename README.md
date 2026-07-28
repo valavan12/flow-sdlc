@@ -18,9 +18,8 @@ git clone git@github.com:valavan12/flow-sdlc.git
 cd flow-sdlc && ./install.sh
 ```
 
-Symlinks `commands/flow/` and `agents/flow-*.md` into `~/.claude/`, and `flow` +
-`flow-sol` into `~/.local/bin`. `--copy` pins a snapshot instead; `--uninstall`
-removes it.
+Symlinks `commands/flow/` and `agents/flow-*.md` into `~/.claude/`, and `flow` into
+`~/.local/bin`. `--copy` pins a snapshot instead; `--uninstall` removes it.
 
 **Restart Claude Code afterwards** if `~/.claude/agents/` did not already exist —
 agent directories are only scanned at session start, and the panel will otherwise
@@ -118,7 +117,12 @@ flow phase <slug> <n> [status=…]      read or mutate one phase
 flow artifact <slug> <kind> [n] [lens]  the one producer of artifact paths
 flow gates <slug> [--phase <n>]       the checks that apply
 flow resync <slug>                    re-read plan.md after it changed
+flow sol <plan|code> …                hand the work to Sol, the non-Claude channel
 ```
+
+One binary. `sol` is a subcommand rather than a second `flow-sol` on PATH, because
+`flow-*` is the lens namespace — a binary sitting in it reads as a fourth reviewer,
+and the test that catches lens typos flagged it as one.
 
 ## Origin
 

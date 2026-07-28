@@ -56,7 +56,7 @@ the repo before answering and takes ~6 minutes:
 
 ```bash
 SLUG=<the slug Stage 1 returned>
-flow-sol plan "$(flow artifact "$SLUG" plan)" \
+flow sol plan "$(flow artifact "$SLUG" plan)" \
                     "$(flow artifact "$SLUG" review-plan)"
 ```
 

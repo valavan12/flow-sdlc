@@ -86,8 +86,10 @@ def _plan_with_phases(root: Path, slug: str) -> Path:
     return d
 
 
-def _adopt(root: Path, slug: str, *extra: str) -> subprocess.CompletedProcess[str]:
-    return _run("adopt", slug, "--base", "HEAD", *extra, root=root)
+def _adopt(
+    root: Path, slug: str, *extra: str, cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    return _run("adopt", slug, "--base", "HEAD", *extra, root=root, cwd=cwd)
 
 
 # --------------------------------------------------------------------------- init
@@ -851,13 +853,35 @@ def test_init_without_base_or_parent_is_refused(root: Path) -> None:
 # ------------------------------------------------------- per-phase scope
 
 
-def _phased(root: Path, slug: str, count: int = 3) -> None:
+def _phased(root: Path, slug: str, count: int = 3, cwd: Path | None = None) -> None:
     d = root / slug
     d.mkdir(exist_ok=True)
     (d / "plan.md").write_text(
         "".join(f"## Phase {i} — step {i}\nbody\n\n" for i in range(1, count + 1))
     )
-    assert _adopt(root, slug).returncode == 0
+    assert _adopt(root, slug, cwd=cwd).returncode == 0
+
+
+def _repo_with_history(tmp_path: Path, n: int = 4) -> Path:
+    """A throwaway repo with `n` commits.
+
+    The phase-baseline cases need real ancestry. Reading it off this checkout's own
+    history (HEAD~3) tied the suite to how many commits the clone happens to carry —
+    green here, and a git error in a shallow clone or a fresh extraction.
+    """
+    origin = _fixture_repo(tmp_path)
+    for i in range(2, n + 1):
+        (origin / "f.txt").write_text(f"{i}\n")
+        _git("add", "-A", cwd=origin)
+        _git("commit", "-qm", f"c{i}", cwd=origin)
+    return origin
+
+
+def _sha_in(repo: Path, ref: str) -> str:
+    return subprocess.run(
+        ["git", "rev-parse", ref],
+        cwd=repo, capture_output=True, text=True, check=True,
+    ).stdout.strip()
 
 
 def _sha(ref: str) -> str:
@@ -954,23 +978,31 @@ def test_moving_off_blocked_clears_the_question(root: Path) -> None:
     assert one["status"] == "todo"
 
 
-def test_out_of_order_work_does_not_widen_a_phase_review(root: Path) -> None:
+def test_out_of_order_work_does_not_widen_a_phase_review(
+    tmp_path: Path, root: Path
+) -> None:
     """Build 1, build 3, resume 2. Deriving phase 2's base from "the previous
     phase's last commit" would hand it phase 1's commit — so the diff would
     swallow phase 3, which was already reviewed."""
-    _phased(root, "demo")
-    _run("phase", "demo", "3", "--depends-on", "none", root=root)
-    _run("set", "demo", f"base_ref={_sha('HEAD~3')}", root=root)
+    repo = _repo_with_history(tmp_path)
+    _phased(root, "demo", cwd=repo)
+    _run("phase", "demo", "3", "--depends-on", "none", root=root, cwd=repo)
+    _run("set", "demo", f"base_ref={_sha_in(repo, 'HEAD~3')}", root=root, cwd=repo)
 
-    _run("phase", "demo", "1", "status=building", root=root)
-    _run("phase", "demo", "1", "status=done", "--commit", _sha("HEAD~2"), root=root)
-    _run("phase", "demo", "3", "status=building", root=root)
-    _run("phase", "demo", "3", "status=done", "--commit", _sha("HEAD~1"), root=root)
-    _run("phase", "demo", "2", "status=building", root=root)
+    _run("phase", "demo", "1", "status=building", root=root, cwd=repo)
+    _run("phase", "demo", "1", "status=done", "--commit",
+         _sha_in(repo, "HEAD~2"), root=root, cwd=repo)
+    _run("phase", "demo", "3", "status=building", root=root, cwd=repo)
+    _run("phase", "demo", "3", "status=done", "--commit",
+         _sha_in(repo, "HEAD~1"), root=root, cwd=repo)
+    _run("phase", "demo", "2", "status=building", root=root, cwd=repo)
 
-    two = json.loads(_run("phase", "demo", "2", root=root).stdout)
-    assert two["base_at"] == _sha("HEAD"), "the baseline is stamped when work starts"
-    assert _run("base", "demo", "--phase", "2", root=root).stdout.strip() == _sha("HEAD")
+    two = json.loads(_run("phase", "demo", "2", root=root, cwd=repo).stdout)
+    assert two["base_at"] == _sha_in(repo, "HEAD"), "stamped when work starts"
+    assert (
+        _run("base", "demo", "--phase", "2", root=root, cwd=repo).stdout.strip()
+        == _sha_in(repo, "HEAD")
+    )
 
 
 def test_the_frozen_baseline_survives_further_rounds(root: Path) -> None:
@@ -985,31 +1017,46 @@ def test_the_frozen_baseline_survives_further_rounds(root: Path) -> None:
     assert _run("base", "demo", "--phase", "1", root=root).stdout.strip() == first
 
 
-def test_phase_review_base_is_the_previous_phase_not_the_slug_base(root: Path) -> None:
+def test_phase_review_base_is_the_previous_phase_not_the_slug_base(
+    tmp_path: Path, root: Path
+) -> None:
     """Phase 4 reviewed from the slug base would re-read phases 1-3 and pay Sol's
     ~6 minutes to re-derive findings already triaged."""
-    _phased(root, "demo")
-    _run("set", "demo", f"base_ref={_sha('HEAD~3')}", root=root)
-    _run("phase", "demo", "1", "status=done", "--commit", _sha("HEAD~2"), root=root)
-    _run("phase", "demo", "2", "status=done", "--commit", _sha("HEAD~1"), root=root)
+    repo = _repo_with_history(tmp_path)
+    _phased(root, "demo", cwd=repo)
+    _run("set", "demo", f"base_ref={_sha_in(repo, 'HEAD~3')}", root=root, cwd=repo)
+    _run("phase", "demo", "1", "status=done", "--commit",
+         _sha_in(repo, "HEAD~2"), root=root, cwd=repo)
+    _run("phase", "demo", "2", "status=done", "--commit",
+         _sha_in(repo, "HEAD~1"), root=root, cwd=repo)
 
-    assert _run("base", "demo", "--phase", "1", root=root).stdout.strip() == _sha("HEAD~3")
-    assert _run("base", "demo", "--phase", "2", root=root).stdout.strip() == _sha("HEAD~2")
-    assert _run("base", "demo", "--phase", "3", root=root).stdout.strip() == _sha("HEAD~1")
+    def base(*a: str) -> str:
+        return _run("base", "demo", *a, root=root, cwd=repo).stdout.strip()
+
+    assert base("--phase", "1") == _sha_in(repo, "HEAD~3")
+    assert base("--phase", "2") == _sha_in(repo, "HEAD~2")
+    assert base("--phase", "3") == _sha_in(repo, "HEAD~1")
     # Without --phase it is still the slug base, for whole-branch use.
-    assert _run("base", "demo", root=root).stdout.strip() == _sha("HEAD~3")
+    assert base() == _sha_in(repo, "HEAD~3")
 
 
-def test_phase_review_base_skips_a_phase_that_produced_no_commits(root: Path) -> None:
+def test_phase_review_base_skips_a_phase_that_produced_no_commits(
+    tmp_path: Path, root: Path
+) -> None:
     """A verify- or decision-kind phase contributes nothing. `.commits[-1]` on an
     empty array is null, and a trailing null used to win `last`, dragging the
     baseline all the way back to the slug base."""
-    _phased(root, "demo")
-    _run("set", "demo", f"base_ref={_sha('HEAD~3')}", root=root)
-    _run("phase", "demo", "1", "status=done", "--commit", _sha("HEAD~2"), root=root)
-    _run("phase", "demo", "2", "kind=verify", "status=done", root=root)
+    repo = _repo_with_history(tmp_path)
+    _phased(root, "demo", cwd=repo)
+    _run("set", "demo", f"base_ref={_sha_in(repo, 'HEAD~3')}", root=root, cwd=repo)
+    _run("phase", "demo", "1", "status=done", "--commit",
+         _sha_in(repo, "HEAD~2"), root=root, cwd=repo)
+    _run("phase", "demo", "2", "kind=verify", "status=done", root=root, cwd=repo)
 
-    assert _run("base", "demo", "--phase", "3", root=root).stdout.strip() == _sha("HEAD~2")
+    assert (
+        _run("base", "demo", "--phase", "3", root=root, cwd=repo).stdout.strip()
+        == _sha_in(repo, "HEAD~2")
+    )
 
 
 def test_rounds_and_phases_never_collide_in_artifact_names(root: Path) -> None:
@@ -1134,7 +1181,7 @@ def _repo_with(tmp_path: Path, root: Path, files: dict[str, str], *touched: str,
         p.write_text(body)
     subprocess.run(["git", "add", "-A"], cwd=origin, check=True, capture_output=True)
     subprocess.run(
-        ["git", "commit", "-m", "setup", "--no-gpg-sign"],
+        ["git", "commit", "-m", "setup", "--no-gpg-sign", "--allow-empty"],
         cwd=origin, check=True, capture_output=True,
     )
     _run("init", slug, "--base", "HEAD", root=root, cwd=origin)
@@ -1335,7 +1382,7 @@ def test_the_build_stages_delegate_their_gates(name: str) -> None:
     """The CLI tests would stay green if a prompt omitted or malformed the call —
     they only exercise flow.sh directly. This is the seam between them."""
     text = (COMMANDS / name).read_text()
-    assert 'scripts/flow.sh gates "$SLUG" --phase "$N"' in text
+    assert 'flow gates "$SLUG" --phase "$N"' in text
 
     # The old hardcoded list is the one-fact-three-copies defect this replaced.
     for stale in (
@@ -1356,10 +1403,10 @@ def test_every_stage_resolves_the_slug_the_same_way(name: str) -> None:
     # One operand, not a disjunct whose second half is a substring of its first —
     # that reduced to the weaker check and left the argument pass-through, which is
     # what makes `/flow:build my-slug` work, unenforced.
-    assert re.search(r'flow\.sh resolve "\$(ARGUMENTS|\{?[12]:-)', text), (
+    assert re.search(r'flow resolve "\$(ARGUMENTS|\{?[12]:-)', text), (
         f"{name} does not pass its argument through to resolve"
     )
-    assert "ls -td docs/plans-local" not in text
+    assert "ls -td .flow/plans" not in text
 
 
 @pytest.mark.parametrize("name", ["build.md", "code-review.md", "code-address.md"])
@@ -1440,7 +1487,7 @@ def test_every_review_lens_is_read_only_by_tool_restriction(lens: str) -> None:
     # read-only, whose cheapest fix is to revert the formatting.
     assert tools.strip(), f"{lens} uses a tools: form this test cannot read"
     # Split the scope off each token first: tool grants in this repo carry them
-    # (`Bash(scripts/sol.sh:*)`), so a bare-name membership test let
+    # (`Bash(flow:*)`), so a bare-name membership test let
     # `Bash(git:*)` through — and that grants `git checkout`/`git apply`, i.e.
     # exactly the ability to edit the tree under review. Verified: the unsplit
     # form passed this test with that grant in place.
@@ -1471,7 +1518,7 @@ def test_every_lens_emits_sols_finding_contract(lens: str) -> None:
     whole suite green. `location` matters most: the address stages' merge rule is
     written on it.
     """
-    sol = (REPO_ROOT / "scripts" / "sol.sh").read_text()
+    sol = (REPO_ROOT / "sol.sh").read_text()
     sol_fields = _finding_fields(sol)
     assert {"severity", "location", "claim", "evidence", "fix"} <= sol_fields
 
@@ -1512,7 +1559,7 @@ def test_review_stages_can_actually_spawn_the_panel(name: str) -> None:
 
     # The seam that makes the panel's output findable, mirroring the gates seam.
     kind = "review-code-panel" if name == "code-review.md" else "review-plan-panel"
-    assert f'scripts/flow.sh artifact "$SLUG" {kind}' in text, (
+    assert f'flow artifact "$SLUG" {kind}' in text, (
         f"{name} gives the lenses no output path"
     )
 
@@ -1520,11 +1567,11 @@ def test_review_stages_can_actually_spawn_the_panel(name: str) -> None:
         # The lenses have no Bash, so this block is their entire input. Deleting it
         # left the panel diffless with the whole suite green, and replacing it with
         # a hand-built path is the second producer the `diff` kind exists to stop.
-        assert 'scripts/flow.sh artifact "$SLUG" diff "$N"' in text, (
+        assert 'flow artifact "$SLUG" diff "$N"' in text, (
             "code-review.md gives the lenses no diff"
         )
         # Scoped form: `granted` strips scopes, so the unscoped "Bash" is satisfied
-        # by Bash(scripts/sol.sh:*) and cannot see this grant going missing.
+        # by Bash(flow:*) and cannot see this grant going missing.
         assert "Bash(git diff:" in allowed, (
             "the stage cannot produce the diff it hands the lenses"
         )
@@ -1639,7 +1686,7 @@ def test_no_stage_hand_builds_a_plans_local_path(name: str) -> None:
     """
     text = (COMMANDS / name).read_text()
     # A real filename, not the prose form, which ends in an ellipsis.
-    assert not re.search(r"docs/plans-local/\S*\.(md|patch|json)", text), (
+    assert not re.search(r".flow/plans/\S*\.(md|patch|json)", text), (
         f"{name} hand-builds a path instead of taking it from flow.sh artifact"
     )
 
@@ -1691,7 +1738,7 @@ def _git(*args: str, cwd: Path) -> None:
 
 
 def test_root_is_shared_by_every_worktree_and_symlink(tmp_path: Path) -> None:
-    """docs/plans-local/ is gitignored, so it does not propagate into worktrees.
+    """.flow/plans/ is gitignored, so it does not propagate into worktrees.
 
     All trees of one repo must resolve the same plans root, or the manifest simply
     does not exist where the build runs. Symlinked entry paths count: /tmp is a
@@ -1713,7 +1760,7 @@ def test_root_is_shared_by_every_worktree_and_symlink(tmp_path: Path) -> None:
     link = tmp_path / "link"
     link.symlink_to(origin)
 
-    expected = str(origin.resolve() / "docs" / "plans-local")
+    expected = str(origin.resolve() / ".flow" / "plans")
     assert _run("root", cwd=origin).stdout.strip() == expected
     assert _run("root", cwd=wt).stdout.strip() == expected
     assert _run("root", cwd=link).stdout.strip() == expected

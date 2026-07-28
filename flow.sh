@@ -15,6 +15,7 @@
 #   flow artifact <slug> <kind> [phase-n] [lens]
 #   flow resync <slug>
 #   flow round <slug> <n>
+#   flow sol <plan|code> …    hand the work to Sol, the non-Claude reviewer
 #   flow root
 #
 # State lives in <plans-root>/<slug>/flow.json. The /flow commands are the only
@@ -33,6 +34,18 @@
 set -euo pipefail
 
 command -v jq >/dev/null 2>&1 || { echo "flow: jq not on PATH" >&2; exit 127; }
+
+# Where this script really lives, following the install symlink. `dirname $0` is
+# ~/.local/bin when flow is installed, and sol.sh is not there.
+self_dir() {
+  local src="$0" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
 
 die() { echo "flow: $*" >&2; exit 1; }
 
@@ -1001,6 +1014,7 @@ case "${1:-}" in
         cmd_gates_baseline "$@" ;;
       *) cmd_gates "$@" ;;
     esac ;;
+  sol)      shift; exec "$(self_dir)/sol.sh" "$@" ;;
   root)     printf '%s\n' "$PLANS_ROOT" ;;
   ''|-h|--help|help)
     # Driven off the `set -euo pipefail` line rather than a magic range, so the

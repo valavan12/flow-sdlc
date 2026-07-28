@@ -1,7 +1,7 @@
 ---
 description: Stage 5 — Sol (gpt-5.6) and the review panel review the code
 argument-hint: "[phase number] [slug] — both default"
-allowed-tools: Bash(flow-sol:*), Bash(flow:*), Bash(git status:*), Bash(git log:*), Bash(git diff:*), Read, Write, Agent
+allowed-tools: Bash(flow:*), Bash(git status:*), Bash(git log:*), Bash(git diff:*), Read, Write, Agent
 ---
 
 Hand one phase's diff to Sol (gpt-5.6-sol) for adversarial review.
@@ -25,7 +25,7 @@ run *while* Sol does, and a foreground call blocks for its whole ~6 minutes:
 flow check "$SLUG"                       # asserts the branch and the base
 BASE=$(flow base "$SLUG" --phase "$N")   # the phase before this one
 OUT=$(flow artifact "$SLUG" review-code "$N")
-flow-sol code "$BASE" "$OUT"
+flow sol code "$BASE" "$OUT"
 ```
 
 Scope the review to **this phase**, not the whole branch. `base --phase` returns the

@@ -1,7 +1,7 @@
 ---
 description: Stage 2 — Sol (gpt-5.6) and the review panel review the plan
 argument-hint: [slug — defaults to the most recent plan]
-allowed-tools: Bash(flow-sol:*), Bash(flow:*), Read, Write, Agent
+allowed-tools: Bash(flow:*), Read, Write, Agent
 ---
 
 Hand the plan to Sol (gpt-5.6-sol) for adversarial review.
@@ -17,7 +17,7 @@ run *while* Sol does, and Sol reads the repo before it answers, so a foreground 
 blocks for several minutes:
 
 ```bash
-flow-sol plan "$(flow artifact "$SLUG" plan)" \
+flow sol plan "$(flow artifact "$SLUG" plan)" \
                     "$(flow artifact "$SLUG" review-plan)"
 ```
 
