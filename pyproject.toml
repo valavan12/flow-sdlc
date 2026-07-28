@@ -1,0 +1,8 @@
+[project]
+name = "flow-sdlc"
+version = "0.1.0"
+description = "A phased plan/review/build/review loop for Claude Code"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
