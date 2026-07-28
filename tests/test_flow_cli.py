@@ -1196,6 +1196,23 @@ def _repo_with(tmp_path: Path, root: Path, files: dict[str, str], *touched: str,
 PYPROJECT = '[project]\nname = "x"\n[tool.ruff]\n[tool.mypy]\nstrict = true\n'
 
 
+def test_help_works_outside_a_git_repo(tmp_path: Path) -> None:
+    """The first thing anyone runs after installing, and often from wherever they
+    happened to be. Resolving the plans root before dispatch answered a request for
+    the usage text with "not inside a git repository"."""
+    plain = tmp_path / "nowhere"
+    plain.mkdir()
+    env = dict(os.environ)
+    env.pop("FLOW_ROOT", None)
+    result = subprocess.run(
+        [str(SCRIPT), "help"], cwd=plain, env=env,
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "flow init <slug>" in result.stdout
+    assert "not inside a git repository" not in result.stderr
+
+
 def test_setup_warns_when_the_plans_tree_is_not_ignored(
     tmp_path: Path, root: Path
 ) -> None:

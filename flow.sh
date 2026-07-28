@@ -1008,6 +1008,19 @@ EOF
   jq -r '"recorded \(.gate_baseline | length) known-red gate(s)"' "$f"
 }
 
+# Dispatched before the plans root is resolved. Neither of these needs one, and
+# resolving eagerly meant `flow help` outside a git repo died with "not inside a
+# git repository" — the least useful possible answer to a request for the usage
+# text, and the first thing anyone runs after installing.
+case "${1:-}" in
+  ''|-h|--help|help)
+    # Driven off the `set -euo pipefail` line rather than a magic range, so the
+    # header can grow without truncating the usage block mid-sentence.
+    sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+    exit 0 ;;
+  sol) shift; exec "$(self_dir)/sol.sh" "$@" ;;
+esac
+
 PLANS_ROOT="$(resolve_plans_root)"
 
 case "${1:-}" in
@@ -1031,12 +1044,6 @@ case "${1:-}" in
         cmd_gates_baseline "$@" ;;
       *) cmd_gates "$@" ;;
     esac ;;
-  sol)      shift; exec "$(self_dir)/sol.sh" "$@" ;;
   root)     printf '%s\n' "$PLANS_ROOT" ;;
-  ''|-h|--help|help)
-    # Driven off the `set -euo pipefail` line rather than a magic range, so the
-    # header can grow without truncating the usage block mid-sentence.
-    sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
-    exit 0 ;;
   *) die "unknown subcommand '$1' (try: flow help)" ;;
 esac
